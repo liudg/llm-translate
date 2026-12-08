@@ -18,6 +18,9 @@ use super::process::{CREATE_NO_WINDOW, attach_to_job};
 use crate::app::settings::Backend;
 
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(300);
+/// A refused connection to the not-yet-listening server costs well under a
+/// millisecond, so poll often: the model is reported ready sooner.
+const HEALTH_POLL: Duration = Duration::from_millis(25);
 const MAX_RESTARTS: u32 = 3;
 /// A server that ran this long resets the crash counter.
 const STABLE_AFTER: Duration = Duration::from_secs(60);
@@ -49,6 +52,17 @@ impl LaunchSpec {
             "1".into(),
             "-t".into(),
             self.threads.to_string(),
+            // Every request is a new text, so a saved prompt never matches the
+            // next one; llama-server's prompt cache only grew the process,
+            // ~20 MB per translation until its token limit (150-270 MB).
+            "--cache-ram".into(),
+            "0".into(),
+            // Context checkpoints (hybrid models such as Index-Translate) copy
+            // the model state to RAM on every request, for the same prompt
+            // reuse; off they save that copy (~35 ms of first-token latency).
+            // Greedy output is unchanged either way.
+            "--ctx-checkpoints".into(),
+            "0".into(),
         ];
         match self.backend {
             Backend::Vulkan => {
@@ -345,7 +359,7 @@ impl Supervisor {
                     break;
                 }
             }
-            tokio::time::sleep(Duration::from_millis(100)).await;
+            tokio::time::sleep(HEALTH_POLL).await;
         }
         tracing::info!("llama-server ready on {port} after {:.1}s", started.elapsed().as_secs_f64());
         self.touch();
@@ -553,6 +567,28 @@ mod tests {
         assert_eq!(a, b);
         // One start attempt in all (each bumps the generation once).
         assert_eq!(sup.state.lock().await.generation, before + 1);
+    }
+
+    /// The prompt cache and context checkpoints stay off: they only grew the
+    /// server's memory (DESIGN 5.2).
+    #[test]
+    fn launch_args_disable_prompt_reuse_caches() {
+        let spec = LaunchSpec {
+            exe: PathBuf::from("llama-server.exe"),
+            model_path: PathBuf::from("model.gguf"),
+            model_id: "test".into(),
+            backend: Backend::Vulkan,
+            device: Some("Vulkan0".into()),
+            threads: 4,
+            ctx: 4096,
+            log_path: PathBuf::from("server.log"),
+        };
+        let args = spec.args(8080);
+        let value = |flag: &str| args.iter().position(|a| a == flag).map(|i| args[i + 1].as_str());
+        assert_eq!(value("--cache-ram"), Some("0"));
+        assert_eq!(value("--ctx-checkpoints"), Some("0"));
+        assert_eq!(value("--parallel"), Some("1"));
+        assert_eq!(value("--device"), Some("Vulkan0"));
     }
 
     #[test]

@@ -1,16 +1,19 @@
 //! PP-OCRv6 Small (DESIGN 5.6 step 3) through oar-ocr. The engine loads in the
 //! background as soon as a screenshot starts, overlapping the user's drag, and
-//! is dropped after [`IDLE_RELEASE`] without use to keep the app's memory low.
+//! is dropped as soon as that screenshot is recognised (or after
+//! [`IDLE_RELEASE`] if the screenshot was cancelled) to keep the app's memory low.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use oar_ocr::domain::tasks::TextDetectionConfig;
 use oar_ocr::oarocr::{OAROCR, OAROCRBuilder};
 
-/// Loaded the engine costs ~270 MB; reloading takes ~0.35 s and happens while
-/// the user drags, so it is released soon after use.
+/// Loaded the engine costs ~210 MB; reloading takes ~0.17 s and happens while
+/// the user drags, so it is released right after use. A preload whose
+/// screenshot was cancelled goes after this long.
 const IDLE_RELEASE: Duration = Duration::from_secs(60);
 const DET: &str = "pp-ocrv6_small_det.onnx";
 const REC: &str = "pp-ocrv6_small_rec.onnx";
@@ -39,12 +42,21 @@ pub struct Ocr {
     /// Held while loading so a preload and a recognise never load twice.
     loading: Mutex<()>,
     last_used: Mutex<Instant>,
+    /// Bumped by every `engine()` call: a recognition releases the engine
+    /// only if nobody (such as the next screenshot's preload) asked for it
+    /// meanwhile.
+    uses: AtomicU64,
 }
 
 impl Ocr {
     pub fn new(dir: PathBuf) -> Arc<Self> {
-        let ocr =
-            Arc::new(Self { dir, engine: Mutex::new(None), loading: Mutex::new(()), last_used: Mutex::new(Instant::now()) });
+        let ocr = Arc::new(Self {
+            dir,
+            engine: Mutex::new(None),
+            loading: Mutex::new(()),
+            last_used: Mutex::new(Instant::now()),
+            uses: AtomicU64::new(0),
+        });
         let weak = Arc::downgrade(&ocr);
         std::thread::Builder::new()
             .name("ocr-idle".into())
@@ -63,6 +75,7 @@ impl Ocr {
     }
 
     fn engine(&self) -> Result<Arc<OAROCR>, String> {
+        self.uses.fetch_add(1, Ordering::SeqCst);
         *self.last_used.lock().unwrap() = Instant::now();
         if let Some(e) = self.engine.lock().unwrap().clone() {
             return Ok(e);
@@ -105,17 +118,27 @@ impl Ocr {
     /// Recognise text lines in a top-down BGRA image (blocking).
     pub fn recognize(&self, bgra: &[u8], width: u32, height: u32) -> Result<Vec<Line>, String> {
         let engine = self.engine()?;
+        let use_id = self.uses.load(Ordering::SeqCst);
         let t0 = Instant::now();
         let mut rgb = Vec::with_capacity((width * height * 3) as usize);
         for px in bgra.as_chunks::<4>().0 {
             rgb.extend_from_slice(&[px[2], px[1], px[0]]);
         }
         let image = image::RgbImage::from_raw(width, height, rgb).ok_or("图像尺寸无效")?;
-        let pages = engine.predict(vec![image]).map_err(|e| {
+        let pages = engine.predict(vec![image]);
+        *self.last_used.lock().unwrap() = Instant::now();
+        drop(engine);
+        // One recognition per screenshot: free the engine now unless a newer
+        // screenshot already preloaded (and so shares) it.
+        let mut slot = self.engine.lock().unwrap();
+        if self.uses.load(Ordering::SeqCst) == use_id && slot.take().is_some() {
+            tracing::info!("OCR engine released after use");
+        }
+        drop(slot);
+        let pages = pages.map_err(|e| {
             tracing::error!("OCR failed: {e}");
             format!("文字识别失败：{e}")
         })?;
-        *self.last_used.lock().unwrap() = Instant::now();
         let mut lines = Vec::new();
         for region in pages.into_iter().flat_map(|p| p.text_regions) {
             let Some((text, confidence)) = region.text_with_confidence() else { continue };
