@@ -106,6 +106,7 @@
     "resources": {
       "resources/llama/*": "llama/",
       "resources/ocr/*": "ocr/",
+      "resources/dict/*": "dict/",
       "resources/models.json": "models.json",
       "resources/runtime/*": "./"
     },

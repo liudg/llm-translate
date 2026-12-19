@@ -1,5 +1,7 @@
 // Shared streaming translation views used by Main, Mini and Popup.
+import { Fragment } from "react";
 import { AlertCircle, ArrowRight, Check, Copy } from "lucide-react";
+import type { DictEntry } from "../lib/api";
 import { DIR_SHORT, type DirChoice, type TranslatorState } from "../lib/useTranslator";
 import { useCopy } from "../lib/useCopy";
 import { useInference } from "../stores/inference";
@@ -17,8 +19,10 @@ export function TranslationBody({
 
   return (
     <>
-      {state.result && (
-        <span className={state.busy ? "stream-caret" : ""}>{state.result}</span>
+      {state.dict ? (
+        <DictView entry={state.dict} />
+      ) : (
+        state.result && <span className={state.busy ? "stream-caret" : ""}>{state.result}</span>
       )}
 
       {state.busy && !state.result && (
@@ -53,6 +57,40 @@ export function TranslationBody({
         </div>
       )}
     </>
+  );
+}
+
+/** Dictionary entry: optional inflection note, headword / phonetic, then one
+ *  row per part of speech. */
+function DictView({ entry }: { entry: DictEntry }) {
+  const redirected = Boolean(entry.note);
+  const tagged = entry.senses.some((s) => s.tag);
+  return (
+    <div className="flex flex-col gap-2 whitespace-normal">
+      {entry.note && <div className="text-caption text-[var(--ink-muted)]">{entry.note}</div>}
+      {(redirected || entry.phonetic) && (
+        <div className="flex items-baseline gap-2">
+          {redirected && <span className="font-semibold">{entry.word}</span>}
+          {entry.phonetic && (
+            <span className="text-body text-[var(--ink-secondary)]">/{entry.phonetic}/</span>
+          )}
+        </div>
+      )}
+      <div className={tagged ? "grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5" : "flex flex-col gap-1.5"}>
+        {entry.senses.map((s, i) =>
+          tagged ? (
+            <Fragment key={i}>
+              <span className="pt-[3px] text-caption font-medium whitespace-nowrap text-[var(--accent-text)]">
+                {s.tag}
+              </span>
+              <span>{s.text}</span>
+            </Fragment>
+          ) : (
+            <span key={i}>{s.text}</span>
+          ),
+        )}
+      </div>
+    </div>
   );
 }
 

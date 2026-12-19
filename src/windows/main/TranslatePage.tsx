@@ -17,7 +17,7 @@ import {
 import { type HotkeyInfo, type OpenTranslatePayload, type TtsLang } from "../../lib/api";
 import { useCopy } from "../../lib/useCopy";
 import { useStreamAutoScroll } from "../../lib/useStreamAutoScroll";
-import { DIR_LABEL, isImeComposing, useTranslator, type DirChoice } from "../../lib/useTranslator";
+import { DIR_LABEL, isImeComposing, speakText, useTranslator, type DirChoice } from "../../lib/useTranslator";
 import { useTts } from "../../lib/useTts";
 import { useHistory, type HistoryItem } from "../../stores/history";
 import { useSettings } from "../../stores/settings";
@@ -159,7 +159,7 @@ export default function TranslatePage({
   const translateNow = useCallback(() => runNow(choice), [choice, runNow]);
 
   const swapTranslation = useCallback(() => {
-    if (!state.result.trim() || state.busy) return;
+    if (!state.result.trim() || state.busy || state.dict) return;
     const nextSource = state.result.trim().slice(0, MAX_CHARS);
     const nextChoice: DirChoice =
       choice === "zh2En"
@@ -177,7 +177,7 @@ export default function TranslatePage({
     setChoice(nextChoice);
     runNow(nextChoice, nextSource);
     inputRef.current?.focus();
-  }, [choice, runNow, state.busy, state.direction, state.mixed, state.result]);
+  }, [choice, runNow, state.busy, state.dict, state.direction, state.mixed, state.result]);
 
   const pasteClipboard = useCallback(async () => {
     try {
@@ -289,7 +289,7 @@ export default function TranslatePage({
               ? "中文"
               : null;
 
-  const canSwap = Boolean(state.result.trim()) && !state.busy;
+  const canSwap = Boolean(state.result.trim()) && !state.busy && !state.dict;
   const canCopyBilingual = Boolean(state.result.trim()) && Boolean((state.source || source).trim());
   const sourceLang: TtsLang | null =
     choice === "zh2En"
@@ -548,7 +548,7 @@ export default function TranslatePage({
                 phase={tts.phaseOf("main:result")}
                 disabled={!state.result.trim() || state.busy}
                 title="朗读译文"
-                onClick={() => tts.toggle("main:result", state.result, { lang: targetLang })}
+                onClick={() => tts.toggle("main:result", speakText(state), { lang: targetLang })}
               />
 
               {state.busy ? (

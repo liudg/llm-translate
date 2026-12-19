@@ -13,6 +13,7 @@ use llm_translate_lib::deploy::downloader::{self, Control, DownloadError, Progre
 use llm_translate_lib::deploy::hardware;
 use llm_translate_lib::deploy::manifest::{Manifest, Source};
 use llm_translate_lib::inference::supervisor::{LaunchSpec, Status, Supervisor};
+use llm_translate_lib::translate::dict::Dict;
 use llm_translate_lib::translate::scheduler::{TranslateEvent, TranslateRequest, Translator};
 
 fn root() -> PathBuf {
@@ -160,7 +161,7 @@ async fn infer(models_dir: &Path) {
         println!("    notice: {n:?}");
         n2.lock().unwrap().push(n);
     }));
-    let tr = Translator::new(sup.clone(), m.clone());
+    let tr = Translator::new(sup.clone(), m.clone(), Arc::new(Dict::new(PathBuf::from("resources/dict/ecdict.tsv"))));
     let log = std::env::temp_dir().join("m1_check_llama.log");
     let spec = |backend, device: Option<&str>| LaunchSpec {
         exe: llama(),

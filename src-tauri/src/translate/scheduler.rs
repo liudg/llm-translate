@@ -10,6 +10,7 @@ use tokio_util::sync::CancellationToken;
 use super::cache::Cache;
 use super::clean::Cleaner;
 use super::detect::{Direction, detect, detect_paragraph};
+use super::dict::{Dict, DictEntry};
 use super::prompt;
 use super::segment::{Piece, segment};
 use crate::deploy::manifest::{Manifest, ModelEntry};
@@ -31,6 +32,9 @@ pub enum TranslateEvent {
     /// then only the majority.
     Start { direction: Direction, mixed: bool },
     Delta { text: String },
+    /// A single English word or phrase answered from the dictionary, in place
+    /// of any `Delta`.
+    Dict { entry: DictEntry },
     #[serde(rename_all = "camelCase")]
     Done { elapsed_ms: u64 },
     Error { message: String },
@@ -61,6 +65,7 @@ pub enum BatchEvent {
 pub struct Translator {
     sup: Arc<Supervisor>,
     manifest: Arc<Manifest>,
+    dict: Arc<Dict>,
     http: reqwest::Client,
     cache: Cache,
     current: Mutex<(Option<String>, CancellationToken)>,
@@ -74,10 +79,11 @@ fn paragraph_direction(requested: Option<Direction>) -> impl Fn(&[String]) -> Op
 }
 
 impl Translator {
-    pub fn new(sup: Arc<Supervisor>, manifest: Arc<Manifest>) -> Self {
+    pub fn new(sup: Arc<Supervisor>, manifest: Arc<Manifest>, dict: Arc<Dict>) -> Self {
         Self {
             sup,
             manifest,
+            dict,
             http: local_client(),
             cache: Cache::new(500),
             current: Mutex::new((None, CancellationToken::new())),
@@ -166,6 +172,13 @@ impl Translator {
         let t0 = Instant::now();
         // The overall direction is only the label.
         let overall = req.direction.unwrap_or_else(|| detect(&req.text));
+        if overall == Direction::En2Zh
+            && let Some(entry) = self.lookup(&req.text).await
+        {
+            sink(TranslateEvent::Start { direction: overall, mixed: false });
+            sink(TranslateEvent::Dict { entry });
+            return Ok(TranslateEvent::Done { elapsed_ms: t0.elapsed().as_millis() as u64 });
+        }
         let para_dir = paragraph_direction(req.direction);
         let pieces = segment(&req.text);
         let mixed = pieces
@@ -198,6 +211,14 @@ impl Translator {
             sink(BatchEvent::ItemDone { index });
         }
         Ok(BatchEvent::Done { elapsed_ms: t0.elapsed().as_millis() as u64 })
+    }
+
+    /// Dictionary entry for a single English word or phrase (file reads off
+    /// the async threads).
+    async fn lookup(&self, text: &str) -> Option<DictEntry> {
+        super::dict::word_key(text)?;
+        let (dict, text) = (self.dict.clone(), text.to_string());
+        tauri::async_runtime::spawn_blocking(move || dict.lookup(&text)).await.ok().flatten()
     }
 
     /// Port of a ready model. The start runs in its own task: a cancelled
@@ -301,7 +322,7 @@ mod tests {
     fn dummy_translator() -> Translator {
         let sup = Supervisor::new(Arc::new(|_| {}));
         let manifest = Arc::new(Manifest { version: 1, models: Vec::new() });
-        Translator::new(sup, manifest)
+        Translator::new(sup, manifest, Arc::new(Dict::new("does-not-exist.tsv".into())))
     }
 
     #[test]

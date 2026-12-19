@@ -11,11 +11,12 @@
    pnpm install
    ```
 
-3. 拉取固定版本的 llama.cpp（Vulkan 版，约 89 MB，放到 `src-tauri/resources/llama/`，不入 git）和 PP-OCRv6 Small 模型（约 31 MB，放到 `src-tauri/resources/ocr/`）：
+3. 拉取固定版本的 llama.cpp（Vulkan 版，约 89 MB，放到 `src-tauri/resources/llama/`，不入 git）、PP-OCRv6 Small 模型（约 31 MB，放到 `src-tauri/resources/ocr/`）和英汉词典（由 ECDICT 生成，约 17 MB，放到 `src-tauri/resources/dict/`，需要 Python 3）：
 
    ```powershell
    ./scripts/fetch-llama.ps1
    ./scripts/fetch-ocr.ps1
+   ./scripts/fetch-dict.ps1
    ```
 
    已有 llama.cpp release zip 时可用 `-Zip <路径>` 跳过下载。
@@ -64,6 +65,10 @@ cd src-tauri; cargo test --lib
 
 ```powershell
 cd src-tauri; cargo run --example m1_check -- detect
+```
+
+```powershell
+cd src-tauri; cargo run --example dict_check -- bank went "take off"
 ```
 
 ```powershell

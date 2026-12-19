@@ -10,6 +10,7 @@ import {
   NEXT_CHOICE,
   footerText,
   isImeComposing,
+  speakText,
   useTranslator,
   type DirChoice,
   type TranslatorState,
@@ -368,7 +369,7 @@ function MiniResultSheet({
           phase={tts.phaseOf("mini:result")}
           disabled={!state.result.trim() || state.busy}
           title="朗读译文"
-          onClick={() => tts.toggle("mini:result", state.result, { lang: targetLang })}
+          onClick={() => tts.toggle("mini:result", speakText(state), { lang: targetLang })}
         />
 
         <IconButton size="sm" title="在主窗口展开" onClick={onOpenInMain}>

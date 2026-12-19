@@ -230,9 +230,28 @@ export type InferenceStatus =
 
 export type InferenceNotice = { kind: "fellBackToCpu"; reason: string };
 
+export interface DictSense {
+  /** Part of speech ("n.", "vt.") or field ("[计]"); empty when unknown. */
+  tag: string;
+  /** Meanings joined with "；". */
+  text: string;
+}
+
+/** A single English word or phrase answered from the bundled dictionary. */
+export interface DictEntry {
+  /** Headword shown: the base word when `note` redirects an inflected form. */
+  word: string;
+  /** IPA without slashes; may be empty. */
+  phonetic: string;
+  /** "went 是 go 的过去式" for an inflected form. */
+  note: string | null;
+  senses: DictSense[];
+}
+
 export type TranslateEvent =
   | { type: "start"; direction: Direction; mixed: boolean }
   | { type: "delta"; text: string }
+  | { type: "dict"; entry: DictEntry }
   | { type: "done"; elapsedMs: number }
   | { type: "error"; message: string }
   | { type: "cancelled" };

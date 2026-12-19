@@ -1,6 +1,6 @@
 // Streaming translation state shared by the main, mini and popup windows.
 import { useCallback, useRef, useState } from "react";
-import { api, type Direction } from "./api";
+import { api, type DictEntry, type Direction } from "./api";
 
 export type DirChoice = "auto" | Direction;
 
@@ -29,6 +29,8 @@ export interface TranslatorState {
   source: string;
   choice: DirChoice;
   result: string;
+  /** Set when the result came from the dictionary; `result` is then its plain text. */
+  dict: DictEntry | null;
   busy: boolean;
   /** Overall direction the backend reported. */
   direction: Direction | null;
@@ -44,6 +46,7 @@ const EMPTY: TranslatorState = {
   source: "",
   choice: "auto",
   result: "",
+  dict: null,
   busy: false,
   direction: null,
   mixed: false,
@@ -74,6 +77,9 @@ export function useTranslator() {
             break;
           case "delta":
             mine((s) => ({ ...s, result: s.result + e.text }));
+            break;
+          case "dict":
+            mine((s) => ({ ...s, dict: e.entry, result: dictText(e.entry) }));
             break;
           case "done":
             mine((s) => ({ ...s, elapsedMs: e.elapsedMs }));
@@ -134,6 +140,7 @@ export function useTranslator() {
         source: init.source,
         choice: init.choice,
         result: init.result,
+        dict: null,
         busy: false,
         direction: init.direction,
         mixed: init.mixed,
@@ -146,6 +153,17 @@ export function useTranslator() {
   );
 
   return { state, run, stop, clear, drop, hydrate };
+}
+
+/** Plain text of a dictionary entry, used for copy, history and handoff. */
+export function dictText(e: DictEntry): string {
+  const lines = e.senses.map((s) => (s.tag ? `${s.tag} ${s.text}` : s.text));
+  return (e.note ? [e.note, ...lines] : lines).join("\n");
+}
+
+/** What "朗读译文" reads: dictionary meanings without part-of-speech tags. */
+export function speakText(s: TranslatorState): string {
+  return s.dict ? s.dict.senses.map((x) => x.text).join("\n") : s.result;
 }
 
 /** Flyout footer label: the direction auto mode detected. A locked direction

@@ -14,7 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { api, events, type OpenTranslatePayload, type SelectionPayload, type TtsLang } from "../../lib/api";
-import { NEXT_CHOICE, footerText, isImeComposing, useTranslator, type DirChoice } from "../../lib/useTranslator";
+import { NEXT_CHOICE, footerText, isImeComposing, speakText, useTranslator, type DirChoice } from "../../lib/useTranslator";
 import { useAutoHeight } from "../../lib/useAutoHeight";
 import { useCopy } from "../../lib/useCopy";
 import { useStreamAutoScroll } from "../../lib/useStreamAutoScroll";
@@ -335,7 +335,7 @@ export default function Popup() {
             phase={tts.phaseOf("popup:result")}
             disabled={!state.result.trim() || state.busy}
             title="朗读译文"
-            onClick={() => tts.toggle("popup:result", state.result, { lang: targetLang })}
+            onClick={() => tts.toggle("popup:result", speakText(state), { lang: targetLang })}
           />
           {state.busy ? (
             <IconButton size="sm" title="停止" onClick={stop}>

@@ -151,6 +151,12 @@ jobs:
           path: src-tauri/resources/ocr
           key: ocr-ppocrv6-${{ hashFiles('scripts/fetch-ocr.ps1') }}
 
+      - name: Cache dictionary
+        uses: actions/cache@v4
+        with:
+          path: src-tauri/resources/dict
+          key: dict-ecdict-${{ hashFiles('scripts/fetch-dict.ps1', 'scripts/build-dict.py') }}
+
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
@@ -163,6 +169,7 @@ jobs:
             Write-Host 'Using cached llama.cpp binaries'
           }
           ./scripts/fetch-ocr.ps1
+          ./scripts/fetch-dict.ps1
 
       - name: Populate ort-cache and stage runtime DLLs
         shell: pwsh

@@ -23,6 +23,7 @@ use deploy::manifest::Manifest;
 use inference::supervisor::{Notice, Status, Supervisor};
 use selection::{Selection, SelectionEvent};
 use state::AppState;
+use translate::dict::Dict;
 use translate::scheduler::{BatchEvent, BatchRequest, TranslateEvent, TranslateRequest, Translator};
 
 pub use app::windows::show_main;
@@ -96,7 +97,8 @@ fn build_state(app: &AppHandle) -> anyhow::Result<AppState> {
         let _ = notice_app.emit("inference-notice", n);
     }));
     sup.set_idle_minutes(settings.get().idle_release_minutes);
-    let translator = Arc::new(Translator::new(sup.clone(), manifest.clone()));
+    let dict = Arc::new(Dict::new(res.join("dict").join("ecdict.tsv")));
+    let translator = Arc::new(Translator::new(sup.clone(), manifest.clone(), dict));
     let tts = Arc::new(tts::TtsService::new());
     Ok(AppState {
         settings,
